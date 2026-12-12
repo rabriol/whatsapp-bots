@@ -24,6 +24,9 @@ async function upload(path, method, formData) {
   return body;
 }
 
+// Events live in one tab per year; row numbers only mean something with it.
+const yearQuery = (year) => (year == null ? '' : `?year=${year}`);
+
 export const api = {
   getAnnouncements: () => request('/announcements'),
   createAnnouncement: (data) => request('/announcements', { method: 'POST', body: JSON.stringify(data) }),
@@ -39,10 +42,10 @@ export const api = {
   updateBirthdaySchedule: (data) => request('/birthday-schedule', { method: 'PUT', body: JSON.stringify(data) }),
 
   getEventsPreview: () => request('/events/preview'),
-  getAllEvents: () => request('/events/all'),
+  getAllEvents: (year) => request(`/events/all${yearQuery(year)}`),
   createEvent: (data) => request('/events', { method: 'POST', body: JSON.stringify(data) }),
-  updateEvent: (rowNumber, data) => request(`/events/${rowNumber}`, { method: 'PUT', body: JSON.stringify(data) }),
-  updateEventStatus: (rowNumber, status) => request(`/events/${rowNumber}/status`, { method: 'PUT', body: JSON.stringify({ status }) }),
+  updateEvent: (rowNumber, data, year) => request(`/events/${rowNumber}${yearQuery(year)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  updateEventStatus: (rowNumber, status, year) => request(`/events/${rowNumber}/status${yearQuery(year)}`, { method: 'PUT', body: JSON.stringify({ status }) }),
   getEventsWindow: () => request('/events/window'),
   updateEventsWindow: (windowDays) => request('/events/window', { method: 'PUT', body: JSON.stringify({ windowDays }) }),
 

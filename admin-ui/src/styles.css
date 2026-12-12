@@ -189,6 +189,12 @@ a:hover {
   gap: 16px;
 }
 
+.year-tabs {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
+}
+
 .card-head h2 {
   margin: 0;
   font-size: 15px;

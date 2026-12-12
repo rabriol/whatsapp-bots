@@ -159,7 +159,7 @@ function draftToPayload(d) {
   };
 }
 
-export function EventFormModal({ event, onClose, onSaved }) {
+export function EventFormModal({ event, year, onClose, onSaved }) {
   const [draft, setDraft] = useState(event ? eventToDraft(event) : EMPTY_DRAFT);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -178,11 +178,12 @@ export function EventFormModal({ event, onClose, onSaved }) {
     try {
       const payload = draftToPayload(draft);
       if (event) {
-        await api.updateEvent(event.rowNumber, payload);
+        await api.updateEvent(event.rowNumber, payload, year);
+        onSaved();
       } else {
-        await api.createEvent(payload);
+        const created = await api.createEvent(payload);
+        onSaved(created.year);
       }
-      onSaved();
       onClose();
     } catch (err) {
       setError(err.message);
@@ -198,7 +199,10 @@ export function EventFormModal({ event, onClose, onSaved }) {
           <button className="icon-btn" onClick={onClose}><CloseIcon /></button>
         </div>
 
-        {error && <div className="error-banner">{error}</div>}
+        {error && (
+          // Save is at the bottom of a long form; bring the reason into view.
+          <div className="error-banner" ref={(el) => el?.scrollIntoView({ block: 'nearest' })}>{error}</div>
+        )}
 
         <div className="modal-form-col">
           <div className="field">
