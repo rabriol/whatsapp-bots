@@ -63,7 +63,7 @@ Uma linha nova na aba `Settings`:
 
 - Nome: `Events 2027`.
 - Mesmas colunas e formatação da `Events`.
-- Começa com os nove eventos recorrentes que vão até o fim de 2026 (decisão do Rafael: copiar os recorrentes).
+- Começa com os nove eventos recorrentes que vão até o fim de 2026.
 
 | Evento | Regra | Começa em 2027 |
 |---|---|---|
