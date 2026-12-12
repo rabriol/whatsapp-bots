@@ -138,3 +138,20 @@ test('a mistyped events_tabs is an error, not a missing year', async () => {
   assert.equal(res.status, 500);
   assert.match(res.body.error, /events_tabs/);
 });
+
+test('two events_tabs rows are an error, not a silently ignored one', async () => {
+  reset();
+  fake.data.Settings.values.push(['events_tabs', '2028:999']);
+  const res = await call('GET', '/all');
+  assert.equal(res.status, 500);
+  assert.match(res.body.error, /events_tabs/);
+});
+
+test('refuses to create in a tab that has no header row', async () => {
+  reset();
+  fake.data.Renomeada.values = [];
+  const res = await call('POST', '', { title: 'Perdido', startDate: '1/2/2027' });
+  assert.equal(res.status, 500);
+  assert.match(res.body.error, /cabeçalho/);
+  assert.deepEqual(fake.data.Renomeada.values, []);
+});

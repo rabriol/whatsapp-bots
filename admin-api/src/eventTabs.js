@@ -2,7 +2,7 @@
 
 const config = require('./config');
 const { readSheet, listSheets } = require('./sheetsClient');
-const { EVENTS_TABS_KEY, parseEventTabs } = require('../../shared/eventTabs');
+const { EVENTS_TABS_KEY, parseEventTabs, findEventTabsValue } = require('../../shared/eventTabs');
 
 /**
  * The events tabs named by the events spreadsheet's Settings tab, resolved
@@ -13,8 +13,7 @@ const { EVENTS_TABS_KEY, parseEventTabs } = require('../../shared/eventTabs');
  */
 async function loadEventTabs() {
   const { rows } = await readSheet(config.eventsSettingsSheetName, config.eventsSheetsId);
-  const setting = rows.find((r) => r.values.key === EVENTS_TABS_KEY);
-  const tabs = parseEventTabs(setting?.values.value);
+  const tabs = parseEventTabs(findEventTabsValue(rows.map((r) => r.values)));
   if (tabs.length === 0) return [{ year: null, gid: 0, title: config.eventsSheetName }];
 
   const sheets = await listSheets(config.eventsSheetsId);

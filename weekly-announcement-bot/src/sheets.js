@@ -1,7 +1,7 @@
 'use strict';
 
 const axios = require('axios');
-const { EVENTS_TABS_KEY, parseEventTabs } = require('../../shared/eventTabs');
+const { parseEventTabs, findEventTabsValue } = require('../../shared/eventTabs');
 
 // gid of the "Settings" tab in the events spreadsheet (confirmed via
 // spreadsheets.get: gid=0 is "Events", gid=1434227925 is "Settings").
@@ -23,19 +23,22 @@ async function fetchSheetRows(gid = 0) {
   return parseCSV(response.data);
 }
 
+async function fetchSettingsRows() {
+  const sheetId = process.env.SHEET_ID;
+  if (!sheetId) throw new Error('SHEET_ID must be set in .env');
+
+  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${SETTINGS_GID}`;
+  const response = await axios.get(url, { timeout: 15000 });
+  return parseCSV(response.data);
+}
+
 /**
  * Fetches the "Settings" tab (key/value rows) from the same spreadsheet.
  *
  * @returns {Promise<Record<string,string>>}
  */
 async function fetchSettings() {
-  const sheetId = process.env.SHEET_ID;
-  if (!sheetId) throw new Error('SHEET_ID must be set in .env');
-
-  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${SETTINGS_GID}`;
-  const response = await axios.get(url, { timeout: 15000 });
-  const rows = parseCSV(response.data);
-
+  const rows = await fetchSettingsRows();
   const settings = {};
   for (const row of rows) {
     if (row.key) settings[row.key.trim()] = (row.value || '').trim();
@@ -50,8 +53,7 @@ async function fetchSettings() {
  * @returns {Promise<Object[]>}
  */
 async function fetchAllEventRows() {
-  const settings = await fetchSettings();
-  const tabs = parseEventTabs(settings[EVENTS_TABS_KEY]);
+  const tabs = parseEventTabs(findEventTabsValue(await fetchSettingsRows()));
   const gids = tabs.length > 0 ? tabs.map((t) => t.gid) : [0];
   const rows = await Promise.all(gids.map((gid) => fetchSheetRows(gid)));
   return rows.flat();

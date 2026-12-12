@@ -5,7 +5,7 @@ process.env.EVENTS_SHEETS_ID = 'test-events';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildPlan } = require('../scripts/create-events-2027');
+const { buildPlan, runSteps } = require('../scripts/create-events-2027');
 
 const LAST_DAY = 'RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1';
 
@@ -83,4 +83,22 @@ test('aborts when a title is missing or ambiguous', () => {
   const twice = sheet();
   twice.rows.push(twice.rows[0]);
   assert.throws(() => buildPlan(twice), /Culto de Sábado/);
+});
+
+test('a failed write says which steps are done and which are left', async () => {
+  const log = [];
+  const ran = [];
+  const steps = [
+    ['criar a aba', async () => ran.push(1)],
+    ['gravar os eventos', async () => { throw new Error('quota'); }],
+    ['gravar events_tabs', async () => ran.push(3)],
+  ];
+  await assert.rejects(runSteps(steps, (line) => log.push(line)), (err) => {
+    assert.match(err.message, /quota/);
+    assert.match(err.message, /Feito: criar a aba/);
+    assert.match(err.message, /Falta: gravar os eventos; gravar events_tabs/);
+    return true;
+  });
+  assert.deepEqual(ran, [1]);
+  assert.deepEqual(log, ['ok: criar a aba']);
 });

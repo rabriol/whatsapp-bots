@@ -70,6 +70,24 @@ function buildPlan({ sheetTitles, settings, rows }) {
   return { copies, caps };
 }
 
+/**
+ * Runs [name, fn] steps in order. A failure says what was already written and
+ * what is left, since a second run refuses to start over a half-done one.
+ */
+async function runSteps(steps, log = console.log) {
+  const done = [];
+  for (const [index, [name, run]] of steps.entries()) {
+    try {
+      await run();
+    } catch (err) {
+      const left = steps.slice(index).map(([n]) => n).join('; ');
+      throw new Error(`${err.message}\nFeito: ${done.join('; ') || 'nada'}\nFalta: ${left}`);
+    }
+    done.push(name);
+    log(`ok: ${name}`);
+  }
+}
+
 async function main() {
   const apply = process.argv.includes('--apply');
   const spreadsheetId = config.eventsSheetsId;
@@ -95,43 +113,46 @@ async function main() {
 
   const sheets = await getSheets();
   const source = tabs.find((t) => t.title === config.eventsSheetName);
-
-  const { data } = await sheets.spreadsheets.batchUpdate({
-    spreadsheetId,
-    requestBody: {
-      requests: [{ duplicateSheet: { sourceSheetId: source.gid, newSheetName: NEW_TAB, insertSheetIndex: 1 } }],
-    },
-  });
-  const { sheetId: gid } = data.replies[0].duplicateSheet.properties;
-
-  await sheets.spreadsheets.values.clear({ spreadsheetId, range: `'${NEW_TAB}'!A2:ZZ` });
-  await sheets.spreadsheets.values.update({
-    spreadsheetId,
-    range: `'${NEW_TAB}'!A2`,
-    valueInputOption: 'RAW',
-    requestBody: { values: copies.map((c) => events.headers.map((h) => c[h] ?? '')) },
-  });
-
-  // Only now do the readers learn about the tab.
-  await appendRow(
-    config.eventsSettingsSheetName,
-    ['key', 'value'],
-    { key: EVENTS_TABS_KEY, value: `2026:${source.gid},2027:${gid}` },
-    spreadsheetId,
-  );
-
-  // One cell each, so the rest of the 2026 row is left exactly as it is.
   const column = columnLetter(events.headers.indexOf('recurrence_rule') + 1);
-  for (const cap of caps) {
-    await sheets.spreadsheets.values.update({
-      spreadsheetId,
-      range: `'${config.eventsSheetName}'!${column}${cap.rowNumber}`,
-      valueInputOption: 'RAW',
-      requestBody: { values: [[cap.values.recurrence_rule]] },
-    });
-  }
+  let gid;
 
-  console.log(`\nGravado. gid da aba nova: ${gid}`);
+  await runSteps([
+    [`criar a aba "${NEW_TAB}"`, async () => {
+      const { data } = await sheets.spreadsheets.batchUpdate({
+        spreadsheetId,
+        requestBody: {
+          requests: [{ duplicateSheet: { sourceSheetId: source.gid, newSheetName: NEW_TAB, insertSheetIndex: 1 } }],
+        },
+      });
+      gid = data.replies[0].duplicateSheet.properties.sheetId;
+      console.log(`gid da aba nova: ${gid}`);
+    }],
+    ['limpar as linhas copiadas', () => sheets.spreadsheets.values.clear({
+      spreadsheetId, range: `'${NEW_TAB}'!A2:ZZ`,
+    })],
+    ['gravar os eventos recorrentes', () => sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `'${NEW_TAB}'!A2`,
+      valueInputOption: 'RAW',
+      requestBody: { values: copies.map((c) => events.headers.map((h) => c[h] ?? '')) },
+    })],
+    // Only now do the readers learn about the tab.
+    [`gravar ${EVENTS_TABS_KEY} em Settings`, () => appendRow(
+      config.eventsSettingsSheetName,
+      ['key', 'value'],
+      { key: EVENTS_TABS_KEY, value: `2026:${source.gid},2027:${gid}` },
+      spreadsheetId,
+    )],
+    // One cell each, so the rest of the 2026 row is left exactly as it is.
+    ...caps.map((cap) => [`data final na linha ${cap.rowNumber} (coluna ${column}): ${cap.values.title}`, () => (
+      sheets.spreadsheets.values.update({
+        spreadsheetId,
+        range: `'${config.eventsSheetName}'!${column}${cap.rowNumber}`,
+        valueInputOption: 'RAW',
+        requestBody: { values: [[cap.values.recurrence_rule]] },
+      })
+    )]),
+  ]);
 }
 
 if (require.main === module) {
@@ -141,4 +162,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { buildPlan };
+module.exports = { buildPlan, runSteps };

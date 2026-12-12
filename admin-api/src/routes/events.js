@@ -386,6 +386,10 @@ router.post('/', async (req, res, next) => {
     // row_id numbering is shared by every tab.
     const sheets = await readAllTabs(tabs);
     const { headers } = sheets.find((s) => s.tab === tab);
+    // Appending without headers would write an empty row and report success.
+    if (headers.length === 0) {
+      return res.status(500).json({ error: `A aba "${tab.title}" não tem linha de cabeçalho.` });
+    }
 
     const values = fromEditableFields({ ...body, status });
     values.row_id = nextRowId(sheets.flatMap((s) => s.rows));

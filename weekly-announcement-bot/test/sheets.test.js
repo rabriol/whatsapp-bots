@@ -50,3 +50,11 @@ test('rejects a mistyped events_tabs', async () => {
   serve({ [SETTINGS_GID]: settings('2027;55'), 0: csvForTab('A') });
   await assert.rejects(fetchAllEventRows(), /events_tabs/);
 });
+
+test('rejects two events_tabs rows instead of picking one', async () => {
+  serve({
+    [SETTINGS_GID]: `${settings('2026:0,2027:55')}events_tabs,"2028:99"\n`,
+    0: csvForTab('A'), 55: csvForTab('B'), 99: csvForTab('C'),
+  });
+  await assert.rejects(fetchAllEventRows(), /events_tabs/);
+});

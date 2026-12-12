@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { CloseIcon } from './icons';
 import { RecurrenceBuilder } from './RecurrenceBuilder';
@@ -164,6 +164,13 @@ export function EventFormModal({ event, year, onClose, onSaved }) {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  // Save is at the bottom of a long form; bring a new error into view. Only
+  // when it changes, or typing a fix would keep jumping back up.
+  const errorRef = useRef(null);
+  useEffect(() => {
+    errorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
+
   function set(key, value) {
     setDraft((d) => ({ ...d, [key]: value }));
   }
@@ -199,10 +206,7 @@ export function EventFormModal({ event, year, onClose, onSaved }) {
           <button className="icon-btn" onClick={onClose}><CloseIcon /></button>
         </div>
 
-        {error && (
-          // Save is at the bottom of a long form; bring the reason into view.
-          <div className="error-banner" ref={(el) => el?.scrollIntoView({ block: 'nearest' })}>{error}</div>
-        )}
+        {error && <div className="error-banner" ref={errorRef}>{error}</div>}
 
         <div className="modal-form-col">
           <div className="field">
