@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { SearchIcon, PlusIcon, PencilIcon } from './icons';
 import { EventFormModal, COLOR_OPTIONS, CHURCH_OPTIONS } from './EventFormModal';
@@ -72,35 +72,57 @@ export function EventsAllSection() {
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedIndex, setExpandedIndex] = useState(null);
-  const [formModal, setFormModal] = useState(null); // null | 'create' | event object to edit
+  const [formModal, setFormModal] = useState(null); // null | 'create' | { event, year } to edit
 
-  function load() {
+  const [years, setYears] = useState([]);
+  const [year, setYear] = useState(null);
+  const latestRequest = useRef(0);
+
+  // `events` and `year` are always set from the same response: a row number
+  // sent with the wrong year would overwrite a different event.
+  function load(wanted = year) {
+    const request = ++latestRequest.current;
     setLoading(true);
-    api.getAllEvents()
-      .then((r) => setEvents(r.events))
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+    setExpandedIndex(null);
+    api.getAllEvents(wanted)
+      .then((r) => {
+        if (request !== latestRequest.current) return;
+        setEvents(r.events);
+        setYears(r.years);
+        setYear(r.year);
+        setError(null);
+      })
+      .catch((err) => {
+        if (request === latestRequest.current) setError(err.message);
+      })
+      .finally(() => {
+        if (request === latestRequest.current) setLoading(false);
+      });
   }
 
-  useEffect(load, []);
+  useEffect(() => {
+    load(null);
+  }, []);
 
   const q = searchQuery.trim().toLowerCase();
   const filtered = events.filter((e) => !q || e.title.toLowerCase().includes(q));
 
   function openEdit(domEvent, e) {
     domEvent.stopPropagation();
-    setFormModal(e);
+    // The row number only means something in the tab it was listed from.
+    setFormModal({ event: e, year });
   }
 
   async function toggleStatus(domEvent, e) {
     domEvent.stopPropagation();
     const nextStatus = isEventActive(e.status) ? 'cancelled' : 'confirmed';
     const prevStatus = e.status;
-    setEvents((rows) => rows.map((r) => (r.rowNumber === e.rowNumber ? { ...r, status: nextStatus } : r)));
+    const same = (r) => r.rowNumber === e.rowNumber && r.rowId === e.rowId;
+    setEvents((rows) => rows.map((r) => (same(r) ? { ...r, status: nextStatus } : r)));
     try {
-      await api.updateEventStatus(e.rowNumber, nextStatus);
+      await api.updateEventStatus(e.rowNumber, nextStatus, year);
     } catch (err) {
-      setEvents((rows) => rows.map((r) => (r.rowNumber === e.rowNumber ? { ...r, status: prevStatus } : r)));
+      setEvents((rows) => rows.map((r) => (same(r) ? { ...r, status: prevStatus } : r)));
       setError(err.message);
     }
   }
@@ -109,6 +131,19 @@ export function EventsAllSection() {
     <div className="card card-flush">
       <div className="card-head" style={{ padding: '14px 16px 0' }}>
         <h2>Todos os eventos ({events.length})</h2>
+        {years.length > 0 && (
+          <div className="year-tabs">
+            {years.map((y) => (
+              <button
+                key={y}
+                className={`subnav-item ${y === year ? 'active' : ''}`}
+                onClick={() => load(y)}
+              >
+                {y}
+              </button>
+            ))}
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <div className="search-box">
             <SearchIcon />
@@ -243,7 +278,8 @@ export function EventsAllSection() {
 
       {formModal && (
         <EventFormModal
-          event={formModal === 'create' ? null : formModal}
+          event={formModal === 'create' ? null : formModal.event}
+          year={formModal === 'create' ? year : formModal.year}
           onClose={() => setFormModal(null)}
           onSaved={load}
         />

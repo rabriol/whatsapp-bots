@@ -5,6 +5,8 @@ const { RRule } = require('rrule');
 const config = require('../config');
 const { readSheet, appendRow, updateRow } = require('../sheetsClient');
 const { createEventsModule, parseDate } = require('../../../shared/events');
+const { yearOfSheetDate } = require('../../../shared/eventTabs');
+const { loadEventTabs, readAllTabs } = require('../eventTabs');
 
 const router = express.Router();
 const { buildEventEntries, formatMessage } = createEventsModule(RRule);
@@ -103,6 +105,24 @@ function nextRowId(rows) {
   return `E-${String(max + 1).padStart(4, '0')}`;
 }
 
+const CHURCH_TZ = 'America/Los_Angeles';
+
+const currentChurchYear = () => Number(
+  new Intl.DateTimeFormat('en-US', { timeZone: CHURCH_TZ, year: 'numeric' }).format(new Date()),
+);
+
+const noTabMessage = (year) => `Não existe aba para o ano ${year}. Crie a aba e adicione em events_tabs.`;
+
+// Which tab a write is aimed at. Row numbers repeat across tabs, so once years
+// are configured the caller must say which one - guessing could overwrite
+// another event.
+function tabForYear(tabs, yearParam) {
+  if (tabs[0].year === null) return { tab: tabs[0] };
+  if (yearParam === undefined) return { error: 'Informe o ano (year).' };
+  const tab = tabs.find((t) => t.year === Number(yearParam));
+  return tab ? { tab } : { error: noTabMessage(yearParam) };
+}
+
 const WINDOW_KEY = 'event_window_days';
 const SETTINGS_HEADERS = ['key', 'value'];
 const DEFAULT_WINDOW_DAYS = 45;
@@ -122,11 +142,11 @@ router.get('/preview', async (req, res, next) => {
       return res.status(500).json({ error: 'EVENTS_SHEETS_ID is not configured' });
     }
 
-    const [{ rows }, windowDays] = await Promise.all([
-      readSheet(config.eventsSheetName, config.eventsSheetsId),
+    const [sheets, windowDays] = await Promise.all([
+      loadEventTabs().then(readAllTabs),
       getWindowDays(),
     ]);
-    const flatRows = rows.map((r) => r.values);
+    const flatRows = sheets.flatMap((s) => s.rows.map((r) => r.values));
 
     const entries = buildEventEntries(flatRows, windowDays);
     const message = entries.length > 0 ? formatMessage(entries) : null;
@@ -147,7 +167,19 @@ router.get('/all', async (req, res, next) => {
       return res.status(500).json({ error: 'EVENTS_SHEETS_ID is not configured' });
     }
 
-    const { rows } = await readSheet(config.eventsSheetName, config.eventsSheetsId);
+    const tabs = await loadEventTabs();
+    const years = tabs.map((t) => t.year).filter((y) => y !== null);
+
+    let tab = tabs[0];
+    if (req.query.year === undefined && years.length > 0) {
+      tab = tabs.find((t) => t.year === currentChurchYear()) || tabs[tabs.length - 1];
+    } else if (years.length > 0) {
+      const picked = tabForYear(tabs, req.query.year);
+      if (picked.error) return res.status(400).json({ error: picked.error });
+      tab = picked.tab;
+    }
+
+    const { rows } = await readSheet(tab.title, config.eventsSheetsId);
     const events = rows
       .filter((r) => r.values.title)
       .map((r) => toEventDetail(r.values, r.rowNumber))
@@ -160,7 +192,7 @@ router.get('/all', async (req, res, next) => {
         return da - db;
       });
 
-    res.json({ events });
+    res.json({ events, years, year: tab.year });
   } catch (err) {
     next(err);
   }
@@ -188,14 +220,17 @@ router.put('/:rowNumber/status', async (req, res, next) => {
     // sheet row number instead. Read+merge the full row (not just `status`)
     // so updateRow's full-row overwrite doesn't blank the ~20 events-sync
     // bookkeeping columns admin-api doesn't know about individually.
-    const { headers, rows } = await readSheet(config.eventsSheetName, config.eventsSheetsId);
+    const picked = tabForYear(await loadEventTabs(), req.query.year);
+    if (picked.error) return res.status(400).json({ error: picked.error });
+
+    const { headers, rows } = await readSheet(picked.tab.title, config.eventsSheetsId);
     const match = rows.find((r) => r.rowNumber === rowNumber);
     if (!match) {
       return res.status(404).json({ error: 'Event not found' });
     }
 
     const updatedValues = { ...match.values, status };
-    await updateRow(config.eventsSheetName, rowNumber, headers, updatedValues, config.eventsSheetsId);
+    await updateRow(picked.tab.title, rowNumber, headers, updatedValues, config.eventsSheetsId);
 
     res.json(toEventDetail(updatedValues, rowNumber));
   } catch (err) {
@@ -339,10 +374,25 @@ router.post('/', async (req, res, next) => {
       return res.status(400).json({ error: `status must be one of: ${VALID_STATUSES.join(', ')}` });
     }
 
-    const { headers, rows } = await readSheet(config.eventsSheetName, config.eventsSheetsId);
+    const tabs = await loadEventTabs();
+    let tab = tabs[0];
+    if (tab.year !== null) {
+      const year = yearOfSheetDate(body.startDate);
+      if (year === null) return res.status(400).json({ error: 'Data de início inválida.' });
+      tab = tabs.find((t) => t.year === year);
+      if (!tab) return res.status(400).json({ error: noTabMessage(year) });
+    }
+
+    // row_id numbering is shared by every tab.
+    const sheets = await readAllTabs(tabs);
+    const { headers } = sheets.find((s) => s.tab === tab);
+    // Appending without headers would write an empty row and report success.
+    if (headers.length === 0) {
+      return res.status(500).json({ error: `A aba "${tab.title}" não tem linha de cabeçalho.` });
+    }
 
     const values = fromEditableFields({ ...body, status });
-    values.row_id = nextRowId(rows);
+    values.row_id = nextRowId(sheets.flatMap((s) => s.rows));
     values.timezone = values.timezone || 'America/Los_Angeles';
     // sync_action='UPSERT' matches the value already present on every
     // existing synced row, signalling events-sync to push this row to
@@ -351,9 +401,9 @@ router.post('/', async (req, res, next) => {
     // itself once it processes the row, never set by this app.
     values.sync_action = 'UPSERT';
 
-    await appendRow(config.eventsSheetName, headers, values, config.eventsSheetsId);
+    await appendRow(tab.title, headers, values, config.eventsSheetsId);
 
-    res.status(201).json(toEventDetail(values));
+    res.status(201).json({ ...toEventDetail(values), year: tab.year });
   } catch (err) {
     next(err);
   }
@@ -377,14 +427,27 @@ router.put('/:rowNumber', async (req, res, next) => {
       }
     }
 
-    const { headers, rows } = await readSheet(config.eventsSheetName, config.eventsSheetsId);
+    const picked = tabForYear(await loadEventTabs(), req.query.year);
+    if (picked.error) return res.status(400).json({ error: picked.error });
+    const { tab } = picked;
+
+    const { headers, rows } = await readSheet(tab.title, config.eventsSheetsId);
     const match = rows.find((r) => r.rowNumber === rowNumber);
     if (!match) {
       return res.status(404).json({ error: 'Event not found' });
     }
 
+    // An event stays in its year. Moving a misfiled row's date back to the
+    // tab's own year is allowed.
+    const newYear = yearOfSheetDate(body.startDate);
+    if (tab.year !== null && newYear !== tab.year && newYear !== yearOfSheetDate(match.values.start_date)) {
+      return res.status(400).json({
+        error: 'Não é possível mudar o ano de um evento. Crie um evento novo na aba do outro ano.',
+      });
+    }
+
     const updatedValues = { ...match.values, ...fromEditableFields(body) };
-    await updateRow(config.eventsSheetName, rowNumber, headers, updatedValues, config.eventsSheetsId);
+    await updateRow(tab.title, rowNumber, headers, updatedValues, config.eventsSheetsId);
 
     res.json(toEventDetail(updatedValues, rowNumber));
   } catch (err) {

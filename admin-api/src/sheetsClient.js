@@ -18,6 +18,22 @@ function getSheets() {
   return sheetsPromise;
 }
 
+// A1 notation: a tab title with spaces ("Events 2027") must be quoted.
+function quoteSheetName(name) {
+  return `'${name.replace(/'/g, "''")}'`;
+}
+
+/**
+ * Lists a spreadsheet's tabs.
+ * @param {string} spreadsheetId
+ * @returns {Promise<{gid:number, title:string}[]>}
+ */
+async function listSheets(spreadsheetId) {
+  const sheets = await getSheets();
+  const res = await sheets.spreadsheets.get({ spreadsheetId, fields: 'sheets.properties(sheetId,title)' });
+  return res.data.sheets.map((s) => ({ gid: s.properties.sheetId, title: s.properties.title }));
+}
+
 /**
  * Reads a sheet tab as an array of row objects, keyed by the header row.
  * @param {string} sheetName
@@ -28,7 +44,7 @@ async function readSheet(sheetName, spreadsheetId) {
   const sheets = await getSheets();
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: spreadsheetId || config.googleSheetsId,
-    range: sheetName,
+    range: quoteSheetName(sheetName),
   });
 
   const values = res.data.values || [];
@@ -60,7 +76,7 @@ async function appendRow(sheetName, headers, rowValues, spreadsheetId) {
   const row = headers.map((h) => (rowValues[h] !== undefined ? rowValues[h] : ''));
   await sheets.spreadsheets.values.append({
     spreadsheetId: spreadsheetId || config.googleSheetsId,
-    range: sheetName,
+    range: quoteSheetName(sheetName),
     valueInputOption: 'RAW',
     requestBody: { values: [row] },
   });
@@ -80,7 +96,7 @@ async function updateRow(sheetName, rowNumber, headers, rowValues, spreadsheetId
   const lastCol = columnLetter(headers.length);
   await sheets.spreadsheets.values.update({
     spreadsheetId: spreadsheetId || config.googleSheetsId,
-    range: `${sheetName}!A${rowNumber}:${lastCol}${rowNumber}`,
+    range: `${quoteSheetName(sheetName)}!A${rowNumber}:${lastCol}${rowNumber}`,
     valueInputOption: 'RAW',
     requestBody: { values: [row] },
   });
@@ -98,7 +114,7 @@ async function clearRow(sheetName, rowNumber, columnCount) {
   const lastCol = columnLetter(columnCount);
   await sheets.spreadsheets.values.clear({
     spreadsheetId: config.googleSheetsId,
-    range: `${sheetName}!A${rowNumber}:${lastCol}${rowNumber}`,
+    range: `${quoteSheetName(sheetName)}!A${rowNumber}:${lastCol}${rowNumber}`,
   });
 }
 
@@ -152,6 +168,9 @@ function columnLetter(oneIndexedCount) {
 }
 
 module.exports = {
+  getSheets,
+  columnLetter,
+  listSheets,
   readSheet,
   appendRow,
   updateRow,

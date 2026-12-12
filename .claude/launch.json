@@ -4,8 +4,14 @@
     {
       "name": "admin-ui",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": ["run", "dev", "--prefix", "admin-ui"],
       "port": 5173
+    },
+    {
+      "name": "admin-api-fake",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["admin-api/test/devServer.js"],
+      "port": 3000
     }
   ]
 }

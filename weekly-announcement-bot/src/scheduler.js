@@ -2,7 +2,7 @@
 
 const cron = require('node-cron');
 const { RRule } = require('rrule');
-const { fetchSheetRows, fetchSettings } = require('./sheets');
+const { fetchAllEventRows, fetchSettings } = require('./sheets');
 const { createEventsModule } = require('../../shared/events');
 const { sendMessage } = require('./sender');
 
@@ -92,7 +92,7 @@ async function runJob() {
 
   let rows;
   try {
-    rows = await fetchSheetRows();
+    rows = await fetchAllEventRows();
   } catch (err) {
     console.error('[weekly-bot] Failed to fetch sheet:', err.message);
     return;

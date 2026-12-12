@@ -1,22 +1,33 @@
 'use strict';
 
 const axios = require('axios');
+const { parseEventTabs, findEventTabsValue } = require('../../shared/eventTabs');
 
 // gid of the "Settings" tab in the events spreadsheet (confirmed via
 // spreadsheets.get: gid=0 is "Events", gid=1434227925 is "Settings").
 const SETTINGS_GID = 1434227925;
 
 /**
- * Fetches and parses rows from the public Google Sheets calendar.
+ * Fetches and parses one events tab of the public Google Sheets calendar.
  * Uses CSV export — no API key required (sheet must be publicly readable).
  *
+ * @param {number} [gid] - which tab
  * @returns {Promise<Object[]>} Array of raw row objects with string values
  */
-async function fetchSheetRows() {
+async function fetchSheetRows(gid = 0) {
   const sheetId = process.env.SHEET_ID;
   if (!sheetId) throw new Error('SHEET_ID must be set in .env');
 
-  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=0`;
+  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
+  const response = await axios.get(url, { timeout: 15000 });
+  return parseCSV(response.data);
+}
+
+async function fetchSettingsRows() {
+  const sheetId = process.env.SHEET_ID;
+  if (!sheetId) throw new Error('SHEET_ID must be set in .env');
+
+  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${SETTINGS_GID}`;
   const response = await axios.get(url, { timeout: 15000 });
   return parseCSV(response.data);
 }
@@ -27,18 +38,25 @@ async function fetchSheetRows() {
  * @returns {Promise<Record<string,string>>}
  */
 async function fetchSettings() {
-  const sheetId = process.env.SHEET_ID;
-  if (!sheetId) throw new Error('SHEET_ID must be set in .env');
-
-  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${SETTINGS_GID}`;
-  const response = await axios.get(url, { timeout: 15000 });
-  const rows = parseCSV(response.data);
-
+  const rows = await fetchSettingsRows();
   const settings = {};
   for (const row of rows) {
     if (row.key) settings[row.key.trim()] = (row.value || '').trim();
   }
   return settings;
+}
+
+/**
+ * The rows of every events tab (one per year, listed in Settings). Rejects if
+ * Settings or any tab cannot be read, so a partial message is never sent.
+ *
+ * @returns {Promise<Object[]>}
+ */
+async function fetchAllEventRows() {
+  const tabs = parseEventTabs(findEventTabsValue(await fetchSettingsRows()));
+  const gids = tabs.length > 0 ? tabs.map((t) => t.gid) : [0];
+  const rows = await Promise.all(gids.map((gid) => fetchSheetRows(gid)));
+  return rows.flat();
 }
 
 /**
@@ -130,4 +148,4 @@ function parseCSVRows(csv) {
   return rows;
 }
 
-module.exports = { fetchSheetRows, fetchSettings, parseCSV, parseCSVRows };
+module.exports = { fetchSheetRows, fetchAllEventRows, fetchSettings, parseCSV, parseCSVRows };

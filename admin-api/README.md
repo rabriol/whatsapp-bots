@@ -52,3 +52,14 @@ npm start
 - `GET/POST /api/birthdays`, `PUT/DELETE /api/birthdays/:rowNumber`
 - `GET/PUT /api/birthday-schedule`
 - `GET /api/events/preview` — read-only, computes what `weekly-announcement-bot` would send this week
+
+## Eventos por ano
+
+A aba `Settings` da planilha de eventos diz qual aba guarda cada ano:
+
+| key | value |
+|---|---|
+| `events_tabs` | `2026:0,2027:123456789` |
+
+Cada item é `ano:gid` (o gid está no endereço da aba). Este serviço, o `weekly-announcement-bot`, o `church-calendar` e o `events-sync` leem essa linha. Sem ela, só a primeira aba é usada.
+Para um ano novo: crie a aba com as mesmas colunas e acrescente `ano:gid`.
