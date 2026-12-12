@@ -1,22 +1,24 @@
 'use strict';
 
 const axios = require('axios');
+const { EVENTS_TABS_KEY, parseEventTabs } = require('../../shared/eventTabs');
 
 // gid of the "Settings" tab in the events spreadsheet (confirmed via
 // spreadsheets.get: gid=0 is "Events", gid=1434227925 is "Settings").
 const SETTINGS_GID = 1434227925;
 
 /**
- * Fetches and parses rows from the public Google Sheets calendar.
+ * Fetches and parses one events tab of the public Google Sheets calendar.
  * Uses CSV export — no API key required (sheet must be publicly readable).
  *
+ * @param {number} [gid] - which tab
  * @returns {Promise<Object[]>} Array of raw row objects with string values
  */
-async function fetchSheetRows() {
+async function fetchSheetRows(gid = 0) {
   const sheetId = process.env.SHEET_ID;
   if (!sheetId) throw new Error('SHEET_ID must be set in .env');
 
-  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=0`;
+  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
   const response = await axios.get(url, { timeout: 15000 });
   return parseCSV(response.data);
 }
@@ -39,6 +41,20 @@ async function fetchSettings() {
     if (row.key) settings[row.key.trim()] = (row.value || '').trim();
   }
   return settings;
+}
+
+/**
+ * The rows of every events tab (one per year, listed in Settings). Rejects if
+ * Settings or any tab cannot be read, so a partial message is never sent.
+ *
+ * @returns {Promise<Object[]>}
+ */
+async function fetchAllEventRows() {
+  const settings = await fetchSettings();
+  const tabs = parseEventTabs(settings[EVENTS_TABS_KEY]);
+  const gids = tabs.length > 0 ? tabs.map((t) => t.gid) : [0];
+  const rows = await Promise.all(gids.map((gid) => fetchSheetRows(gid)));
+  return rows.flat();
 }
 
 /**
@@ -130,4 +146,4 @@ function parseCSVRows(csv) {
   return rows;
 }
 
-module.exports = { fetchSheetRows, fetchSettings, parseCSV, parseCSVRows };
+module.exports = { fetchSheetRows, fetchAllEventRows, fetchSettings, parseCSV, parseCSVRows };
