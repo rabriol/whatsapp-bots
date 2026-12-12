@@ -168,6 +168,8 @@ function columnLetter(oneIndexedCount) {
 }
 
 module.exports = {
+  getSheets,
+  columnLetter,
   listSheets,
   readSheet,
   appendRow,
