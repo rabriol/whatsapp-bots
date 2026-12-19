@@ -1,4 +1,5 @@
 import { config } from "./config";
+import { formatBirthdayMessage, Verse } from "./verses";
 
 async function sendText(jid: string, text: string): Promise<void> {
   const response = await fetch(`${config.gatewayUrl}/send`, {
@@ -16,18 +17,11 @@ async function sendText(jid: string, text: string): Promise<void> {
 
 export async function sendBirthdayMessage(
   groupJid: string,
-  names: string[]
+  names: string[],
+  verse: Verse
 ): Promise<void> {
-  const nameLines = names.map((n) => `🎈 ${n}`).join("\n");
-  const message =
-    `🎂✨ Parabéns pelo seu dia! ✨🎂\n\n` +
-    `Hoje comemoramos a vida de:\n\n` +
-    `${nameLines}\n\n` +
-    `📖 "O Senhor te abençoe e te guarde; o Senhor faça resplandecer o seu rosto sobre ti e tenha misericórdia de ti; o Senhor sobre ti levante o seu rosto e te dê a paz." — Números 6:24-26\n\n` +
-    `Que este novo ano de vida seja repleto das bênçãos do Senhor! 🙌`;
-
-  await sendText(groupJid, message);
-  console.log("Birthday message sent successfully!");
+  await sendText(groupJid, formatBirthdayMessage(names, verse));
+  console.log(`Birthday message sent successfully! Verse: ${verse.ref}`);
 }
 
 // Never throws: an alert that fails must not replace the error it reports.
