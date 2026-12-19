@@ -107,6 +107,21 @@ function formatStartTime(row) {
   return `${hour % 12 || 12}:${minutes} ${hour >= 12 ? 'PM' : 'AM'}`;
 }
 
+/**
+ * The title with its church named, as the `church` column says: "NCC" for ncc,
+ * "Orangevale" otherwise. Nothing is added when the title already names that
+ * church.
+ *
+ * @param {Object} row
+ * @returns {string}
+ */
+function labelTitle(row) {
+  const { title } = row;
+  const isNcc = String(row.church || '').trim().toLowerCase() === 'ncc';
+  const [mentioned, label] = isNcc ? [/\bNCC\b/, 'NCC'] : [/orangevale/i, 'Orangevale'];
+  return mentioned.test(title) ? title : `${title} (${label})`;
+}
+
 function createEventsModule(RRule) {
   /**
    * Filters and formats sheet rows into event entries for the window [today, today+windowDays].
@@ -150,7 +165,7 @@ function createEventsModule(RRule) {
             sortKey: startDt,
             dateLabel: formatDateRange(startDt, endDt),
             time: formatStartTime(row),
-            title,
+            title: labelTitle(row),
           });
         }
       }
@@ -164,7 +179,7 @@ function createEventsModule(RRule) {
    * Expands a recurring weekly event into one entry per month within the window.
    */
   function processRecurringEvent(row, startDt, byday, windowStart, windowEnd, entries) {
-    const { title, recurrence_rule } = row;
+    const { recurrence_rule } = row;
     const dayLabel = BYDAY_TO_LABEL[byday] ?? byday;
 
     let rrule;
@@ -196,7 +211,7 @@ function createEventsModule(RRule) {
         sortKey: sortDate,
         dateLabel: `${monthLabel} (${dayLabel})`,
         time: formatStartTime(row),
-        title,
+        title: labelTitle(row),
       });
     }
   }

@@ -117,7 +117,7 @@ test('the preview joins every tab', async () => {
   fake.data.Events.values.push(['E-0010', 'Do 2026', date, date, '', 'confirmed', '', '']);
   fake.data.Renomeada.values.push(['E-0011', 'Do 2027', date, date, '', 'confirmed', '', '']);
   const res = await call('GET', '/preview');
-  assert.deepEqual(res.body.entries.map((e) => e.title).sort(), ['Do 2026', 'Do 2027']);
+  assert.deepEqual(res.body.entries.map((e) => e.title).sort(), ['Do 2026 (Orangevale)', 'Do 2027 (Orangevale)']);
 });
 
 test('without events_tabs everything behaves as before', async () => {
