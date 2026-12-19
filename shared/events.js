@@ -89,14 +89,33 @@ function extractByday(rruleStr) {
   return days.length === 1 ? days[0] : null;
 }
 
+/**
+ * The start time to show for a row, as "7:30 PM". Empty for all-day events and
+ * for cells that are blank or not a time. Accepts the sheet's "7:30:00 PM" and
+ * a hand-typed 24-hour "19:30".
+ *
+ * @param {Object} row
+ * @returns {string}
+ */
+function formatStartTime(row) {
+  if (String(row.all_day || '').trim().toUpperCase() === 'TRUE') return '';
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?$/i.exec(String(row.start_time || '').trim());
+  if (!match) return '';
+  const [, hourText, minutes, period] = match;
+  const hour = Number(hourText);
+  if (period) return `${hour}:${minutes} ${period.toUpperCase()}`;
+  return `${hour % 12 || 12}:${minutes} ${hour >= 12 ? 'PM' : 'AM'}`;
+}
+
 function createEventsModule(RRule) {
   /**
    * Filters and formats sheet rows into event entries for the window [today, today+windowDays].
-   * Returns an array of { sortKey: Date, dateLabel: string, title: string } objects, sorted by sortKey.
+   * Returns an array of { sortKey: Date, dateLabel: string, time: string, title: string }
+   * objects, sorted by sortKey.
    *
    * @param {Object[]} rows - Raw rows from sheets.js
    * @param {number} [windowDays=45] - how many days ahead to include
-   * @returns {{ sortKey: Date, dateLabel: string, title: string }[]}
+   * @returns {{ sortKey: Date, dateLabel: string, time: string, title: string }[]}
    */
   function buildEventEntries(rows, windowDays = 45) {
     const windowStart = today();
@@ -130,6 +149,7 @@ function createEventsModule(RRule) {
           entries.push({
             sortKey: startDt,
             dateLabel: formatDateRange(startDt, endDt),
+            time: formatStartTime(row),
             title,
           });
         }
@@ -175,6 +195,7 @@ function createEventsModule(RRule) {
       entries.push({
         sortKey: sortDate,
         dateLabel: `${monthLabel} (${dayLabel})`,
+        time: formatStartTime(row),
         title,
       });
     }
@@ -183,15 +204,17 @@ function createEventsModule(RRule) {
   /**
    * Formats the final WhatsApp message from a list of event entries.
    *
-   * @param {{ dateLabel: string, title: string }[]} entries
+   * @param {{ dateLabel: string, time?: string, title: string }[]} entries
    * @returns {string}
    */
   function formatMessage(entries) {
-    const lines = ['📅 *Próximos Eventos*', ''];
-    for (const entry of entries) {
-      lines.push(`*${entry.dateLabel}* ${entry.title}`);
-    }
-    return lines.join('\n');
+    // Two lines per event: WhatsApp's font is proportional, so this is what
+    // keeps every title aligned, with or without a time.
+    const blocks = entries.map((entry) => {
+      const when = entry.time ? `${entry.dateLabel} · ${entry.time}` : entry.dateLabel;
+      return `*${when}*\n${entry.title}`;
+    });
+    return ['📅 *Próximos Eventos*', ...blocks].join('\n\n');
   }
 
   return { buildEventEntries, formatMessage };
