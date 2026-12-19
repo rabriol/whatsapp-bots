@@ -1,4 +1,5 @@
 import { config } from "./config";
+import { parseVerseRows, Verse } from "./verses";
 
 interface Birthday {
   day: number;
@@ -47,27 +48,30 @@ export async function getSchedule(): Promise<Schedule> {
 
 // The container runs in UTC; "today" must be today in the church's own
 // timezone, not the server's, or this drifts by a day near midnight UTC.
-function getTodayInTz(tz: string): { day: number; month: number } {
+function getTodayInTz(tz: string): { year: number; month: number; day: number } {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
+    year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).formatToParts(new Date());
   const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  return { month: parseInt(map.month, 10), day: parseInt(map.day, 10) };
+  return { year: parseInt(map.year, 10), month: parseInt(map.month, 10), day: parseInt(map.day, 10) };
 }
 
-export async function getTodaysBirthdays(tz: string): Promise<string[]> {
+/** Today's names, plus the whole list and the date, which decide the verse. */
+export async function getTodaysBirthdays(tz: string) {
   const birthdays = await fetchBirthdays();
-  const { day, month } = getTodayInTz(tz);
-
-  return birthdays
-    .filter((b) => b.day === day && b.month === month)
+  const today = getTodayInTz(tz);
+  const names = birthdays
+    .filter((b) => b.day === today.day && b.month === today.month)
     .map((b) => b.name);
+
+  return { names, birthdays, today };
 }
 
-async function fetchBirthdays(): Promise<Birthday[]> {
-  const { googleSheetsId, googleApiKey, sheetName } = config;
+async function fetchRows(sheetName: string): Promise<string[][]> {
+  const { googleSheetsId, googleApiKey } = config;
   const range = encodeURIComponent(sheetName);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${googleSheetsId}/values/${range}?key=${googleApiKey}`;
 
@@ -79,11 +83,15 @@ async function fetchBirthdays(): Promise<Birthday[]> {
   }
 
   const data = (await response.json()) as { values?: string[][] };
-  const rows = data.values || [];
+  return data.values || [];
+}
 
-  if (rows.length <= 1) {
-    return [];
-  }
+export async function getVerses(): Promise<Verse[]> {
+  return parseVerseRows(await fetchRows(config.versesSheetName));
+}
+
+async function fetchBirthdays(): Promise<Birthday[]> {
+  const rows = await fetchRows(config.sheetName);
 
   // Skip header row
   return rows.slice(1).map((row) => ({

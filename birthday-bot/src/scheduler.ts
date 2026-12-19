@@ -1,11 +1,14 @@
 import cron from "node-cron";
-import { getSchedule, getTodaysBirthdays, SCHEDULE_DEFAULTS, Schedule } from "./sheets";
+import { getSchedule, getTodaysBirthdays, getVerses, SCHEDULE_DEFAULTS, Schedule } from "./sheets";
 import { sendBirthdayMessage, sendAlert } from "./whatsapp";
 import { config } from "./config";
+import { pickVerse, FALLBACK_VERSE } from "./verses";
 
 // The gateway answers 503 for as long as Baileys is reconnecting, so the first
 // retries are short and the last one rides out a longer outage.
 const RETRY_DELAYS_MS = [30_000, 120_000, 300_000];
+// Shorter for the verse: the greeting should not wait long for it.
+const VERSE_RETRY_DELAYS_MS = [10_000, 30_000];
 
 let lastKnownSchedule: Schedule = SCHEDULE_DEFAULTS;
 let lastSentDay: string | null = null;
@@ -59,12 +62,12 @@ export async function withRetry<T>(
   }
 }
 
-async function runCheck(tz: string): Promise<void> {
+export async function runCheck(tz: string): Promise<void> {
   console.log("Checking for today's birthdays...");
 
-  let names: string[];
+  let todays: Awaited<ReturnType<typeof getTodaysBirthdays>>;
   try {
-    names = await withRetry("read birthdays from Google Sheets", () => getTodaysBirthdays(tz));
+    todays = await withRetry("read birthdays from Google Sheets", () => getTodaysBirthdays(tz));
   } catch (err) {
     await sendAlert(
       `Não consegui ler a planilha de aniversários hoje, então nenhuma mensagem foi enviada.\n\n` +
@@ -73,6 +76,7 @@ async function runCheck(tz: string): Promise<void> {
     return;
   }
 
+  const { names, birthdays, today } = todays;
   if (names.length === 0) {
     console.log("No birthdays today.");
     return;
@@ -80,9 +84,21 @@ async function runCheck(tz: string): Promise<void> {
 
   console.log(`Found ${names.length} birthday(s): ${names.join(", ")}`);
 
+  let verse = FALLBACK_VERSE;
+  try {
+    const verses = await withRetry("read the verses", getVerses, VERSE_RETRY_DELAYS_MS);
+    if (verses.length === 0) throw new Error(`a aba ${config.versesSheetName} está vazia`);
+    verse = pickVerse(verses, birthdays, today);
+  } catch (err) {
+    await sendAlert(
+      `Não consegui ler os versículos, então a mensagem de hoje vai com ${FALLBACK_VERSE.ref}.\n\n` +
+        `Erro: ${(err as Error).message}`
+    );
+  }
+
   try {
     await withRetry("send birthday message", () =>
-      sendBirthdayMessage(config.whatsappGroupJid, names)
+      sendBirthdayMessage(config.whatsappGroupJid, names, verse)
     );
   } catch (err) {
     await sendAlert(
