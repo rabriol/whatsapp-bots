@@ -41,7 +41,7 @@ export const COLOR_OPTIONS = [
 
 // More churches can be added here later - for now just these two.
 export const CHURCH_OPTIONS = [
-  { value: 'orangevale', label: 'Igreja Orangevale' },
+  { value: 'orangevale', label: 'Orangevale' },
   { value: 'ncc', label: 'NCC' },
 ];
 
